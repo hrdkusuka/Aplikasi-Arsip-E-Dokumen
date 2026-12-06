@@ -92,6 +92,8 @@ ALTER TABLE public.master_configs ENABLE ROW LEVEL SECURITY;
 -- Kebijakan akses aplikasi untuk proyek internal (anon & authenticated key).
 -- Jika kelak Anda mengaktifkan Supabase Auth bawaan, Anda dapat memperketat
 -- kebijakan ini menjadi TO authenticated.
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+
 DO $$
 DECLARE
   tbl TEXT;
@@ -105,9 +107,10 @@ BEGIN
     'master_configs'
   ]
   LOOP
+    EXECUTE format('GRANT ALL ON TABLE public.%I TO anon, authenticated;', tbl);
     EXECUTE format('DROP POLICY IF EXISTS "allow_app_access_%s" ON public.%I;', tbl, tbl);
     EXECUTE format(
-      'CREATE POLICY "allow_app_access_%s" ON public.%I FOR ALL USING (true) WITH CHECK (true);',
+      'CREATE POLICY "allow_app_access_%s" ON public.%I FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);',
       tbl,
       tbl
     );

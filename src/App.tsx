@@ -1175,8 +1175,17 @@ export default function App() {
       // ignore
     }
 
+    let supabaseSaved = false;
+    let supabaseError: string | null = null;
     if (isSupabaseConfigured()) {
-      await saveAppStateToSupabase(nextState);
+      const supaRes = await saveAppStateToSupabase(nextState);
+      if (supaRes.success) {
+        supabaseHydratedRef.current = true;
+        supabaseSaved = true;
+      } else {
+        supabaseError = supaRes.error || 'Gagal menulis ke tabel Supabase';
+        console.error('Supabase save error:', supabaseError);
+      }
     }
 
     if (isFirebaseSignedIn) {
@@ -1201,6 +1210,18 @@ export default function App() {
       showToast(
         `${localMessage} di browser ini, namun gagal tersinkron ke Google Sheets (${res.error || 'cek koneksi Apps Script'}).`
       );
+      return;
+    }
+
+    if (supabaseError) {
+      showToast(
+        `${localMessage} di browser ini, namun gagal menyimpan ke Supabase (${supabaseError}).`
+      );
+      return;
+    }
+
+    if (supabaseSaved) {
+      showToast(`${localMessage.replace(/\.$/, '')} & tersimpan ke Supabase.`);
       return;
     }
 

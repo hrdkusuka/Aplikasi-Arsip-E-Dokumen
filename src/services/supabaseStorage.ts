@@ -53,9 +53,25 @@ export interface SupabaseSaveResult {
 
 let cachedClient: SupabaseClient | null = null;
 
+function cleanEnvValue(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
 function getSupabaseEnv(): { url: string; anonKey: string } {
-  const url = (import.meta.env.VITE_SUPABASE_URL || '').trim();
-  const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  const env = import.meta.env as Record<string, unknown>;
+  let url = cleanEnvValue(env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '');
+  const anonKey = cleanEnvValue(
+    env.VITE_SUPABASE_ANON_KEY ||
+      env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+      env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      ''
+  );
+  if (url && !/^https?:\/\//i.test(url) && url.includes('.supabase.co')) {
+    url = `https://${url}`;
+  }
+  url = url.replace(/\/+$/, '');
   return { url, anonKey };
 }
 
