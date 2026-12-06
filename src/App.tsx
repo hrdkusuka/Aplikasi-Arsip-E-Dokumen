@@ -58,6 +58,18 @@ import {
   saveGasConfig,
   syncStateToGas,
 } from './services/appsScriptStorage';
+import {
+  loadArchiveStateFromServer,
+  saveArchiveStateToServer,
+  signInWithGoogleAccount,
+  signOutGoogleAccount,
+  subscribeFirebaseAuth,
+} from './services/cloudSqlApi';
+import {
+  isSupabaseConfigured,
+  loadAppStateFromSupabase,
+  saveAppStateToSupabase,
+} from './services/supabaseStorage';
 
 const STORAGE_KEY = 'arsip_dokumen_enterprise_v1';
 const LEGACY_DEMO_CLEANED_KEY = 'arsip_legacy_demo_cleaned_v1';
@@ -324,10 +336,21 @@ export default function App() {
     'idle'
   );
   const [isReloadingFromSheets, setIsReloadingFromSheets] = useState(false);
+  const [isFirebaseSignedIn, setIsFirebaseSignedIn] = useState(false);
+  const [isSigningInGoogle, setIsSigningInGoogle] = useState(false);
   const gasInitialMountRef = useRef(true);
   const skipNextGasSyncRef = useRef(false);
+  const serverInitialMountRef = useRef(true);
+  const skipNextServerSyncRef = useRef(false);
+  const serverHydratedRef = useRef(false);
+  const supabaseInitialMountRef = useRef(true);
+  const skipNextSupabaseSyncRef = useRef(false);
+  const supabaseHydratedRef = useRef(false);
+  const lastSupabaseVisibilitySyncRef = useRef<number>(0);
+  const stateRef = useRef<AppState>(state);
 
   useEffect(() => {
+    stateRef.current = state;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
@@ -489,6 +512,325 @@ export default function App() {
 
     return () => window.clearTimeout(timer);
   }, [state, gasConfig.autoSync, gasConfig.webAppUrl, gasConfig.apiToken]);
+
+  // Sinkronisasi otomatis dengan Firebase Auth & PostgreSQL backend (/api/state)
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = subscribeFirebaseAuth(async (fbUser, token) => {
+      if (!active) return;
+      if (!fbUser || !token) {
+        setIsFirebaseSignedIn(false);
+        serverHydratedRef.current = false;
+        return;
+      }
+
+      setIsFirebaseSignedIn(true);
+      const res = await loadArchiveStateFromServer(token);
+      if (!active) return;
+
+      const fbEmail = (fbUser.email || '').trim().toLowerCase();
+      const fbName = (fbUser.displayName || fbEmail.split('@')[0] || 'Pengguna').trim();
+
+      const resolveSignedInState = (base: AppState): AppState => {
+        const usersList =
+          Array.isArray(base.users) && base.users.length > 0
+            ? [...base.users]
+            : [...INITIAL_APP_STATE.users];
+
+        let matched = usersList.find(
+          (u) => (u.email || '').trim().toLowerCase() === fbEmail
+        );
+
+        if (!matched && fbEmail === 'hrd.kusuka@gmail.com') {
+          matched = usersList.find(
+            (u) => u.id === 'usr-admin' || u.level === 'Level 1 - Super Admin'
+          );
+        }
+
+        if (!matched) {
+          const isFirstAdmin = usersList.length === 0;
+          const generatedUsername =
+            fbEmail.split('@')[0]?.replace(/[^a-z0-9._-]/gi, '') || 'user';
+          const newAccount: UserAccount = {
+            id: `usr-g-${fbUser.uid.slice(0, 10)}`,
+            username: generatedUsername,
+            email: fbEmail || `${generatedUsername}@user.local`,
+            password: 'google-auth-account',
+            namaLengkap: fbName,
+            role: isFirstAdmin ? 'Super Administrator' : 'Admin Arsip & Legal',
+            level: isFirstAdmin ? 'Level 1 - Super Admin' : 'Level 2 - Admin Arsip',
+            aktif: true,
+            lastLogin: 'Baru saja',
+          };
+          usersList.push(newAccount);
+          matched = newAccount;
+        }
+
+        const updatedUsers = usersList.map((u) =>
+          u.id === matched!.id ? { ...u, lastLogin: 'Baru saja' } : u
+        );
+
+        return {
+          ...base,
+          users: updatedUsers,
+          currentUserId: matched.id,
+        };
+      };
+
+      if (res.success && res.hasData && res.state) {
+        const current = stateRef.current;
+        const mergedBase: AppState = {
+          masterLocations: Array.isArray(res.state.masterLocations)
+            ? res.state.masterLocations
+            : current.masterLocations,
+          masterProvinces:
+            Array.isArray(res.state.masterProvinces) && res.state.masterProvinces.length > 0
+              ? res.state.masterProvinces
+              : INITIAL_APP_STATE.masterProvinces,
+          masterStatuses:
+            Array.isArray(res.state.masterStatuses) && res.state.masterStatuses.length > 0
+              ? res.state.masterStatuses
+              : INITIAL_APP_STATE.masterStatuses,
+          docsENOP: Array.isArray(res.state.docsENOP) ? res.state.docsENOP : [],
+          docsESPPT: Array.isArray(res.state.docsESPPT) ? res.state.docsESPPT : [],
+          docsMerk: Array.isArray(res.state.docsMerk) ? res.state.docsMerk : [],
+          docsK3: Array.isArray(res.state.docsK3) ? res.state.docsK3 : [],
+          docsTanah: Array.isArray(res.state.docsTanah) ? res.state.docsTanah : [],
+          docsIMB: Array.isArray(res.state.docsIMB) ? res.state.docsIMB : [],
+          docsSLO: Array.isArray(res.state.docsSLO) ? res.state.docsSLO : [],
+          docsTimbangan: Array.isArray(res.state.docsTimbangan)
+            ? res.state.docsTimbangan
+            : [],
+          roles:
+            Array.isArray(res.state.roles) && res.state.roles.length > 0
+              ? res.state.roles
+              : INITIAL_APP_STATE.roles,
+          users:
+            Array.isArray(res.state.users) && res.state.users.length > 0
+              ? res.state.users
+              : INITIAL_APP_STATE.users,
+          currentUserId: res.state.currentUserId || current.currentUserId,
+          companyProfile:
+            res.state.companyProfile && res.state.companyProfile.namaPerusahaan
+              ? res.state.companyProfile
+              : current.companyProfile,
+        };
+
+        const finalState = resolveSignedInState(mergedBase);
+        skipNextServerSyncRef.current = true;
+        skipNextGasSyncRef.current = true;
+        serverHydratedRef.current = true;
+        setState(finalState);
+        setIsAuthenticated(true);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(finalState));
+          localStorage.setItem(SESSION_AUTH_KEY, 'true');
+          localStorage.setItem(SESSION_USER_ID_KEY, finalState.currentUserId);
+          if (finalState.companyProfile?.namaPerusahaan) {
+            localStorage.setItem(
+              'company_profile_backup_v1',
+              JSON.stringify(finalState.companyProfile)
+            );
+          }
+        } catch {
+          // ignore
+        }
+      } else if (res.success && !res.hasData) {
+        const initialSynced = resolveSignedInState(stateRef.current);
+        skipNextServerSyncRef.current = true;
+        serverHydratedRef.current = true;
+        setState(initialSynced);
+        setIsAuthenticated(true);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(initialSynced));
+          localStorage.setItem(SESSION_AUTH_KEY, 'true');
+          localStorage.setItem(SESSION_USER_ID_KEY, initialSynced.currentUserId);
+        } catch {
+          // ignore
+        }
+        await saveArchiveStateToServer(initialSynced, token);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  // Debounced auto-save ke server saat state dokumen/master berubah
+  useEffect(() => {
+    if (serverInitialMountRef.current) {
+      serverInitialMountRef.current = false;
+      return;
+    }
+    if (skipNextServerSyncRef.current) {
+      skipNextServerSyncRef.current = false;
+      return;
+    }
+    if (!isFirebaseSignedIn || !serverHydratedRef.current) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      saveArchiveStateToServer(state).catch(() => {
+        // Silent fallback: data remains safely stored locally until next save
+      });
+    }, 900);
+
+    return () => window.clearTimeout(timer);
+  }, [state, isFirebaseSignedIn]);
+
+  // Sinkronisasi otomatis dengan Supabase (PostgreSQL) jika VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY aktif
+  const applySupabaseLoadedState = (loaded: Partial<AppState>) => {
+    const current = stateRef.current;
+    let nextCurrentUserId = loaded.currentUserId || current.currentUserId;
+    try {
+      const savedSessionUserId = localStorage.getItem(SESSION_USER_ID_KEY);
+      if (
+        savedSessionUserId &&
+        Array.isArray(loaded.users) &&
+        loaded.users.some((u) => u.id === savedSessionUserId)
+      ) {
+        nextCurrentUserId = savedSessionUserId;
+      }
+    } catch {
+      // ignore
+    }
+
+    const mergedState: AppState = {
+      masterLocations: Array.isArray(loaded.masterLocations)
+        ? loaded.masterLocations
+        : current.masterLocations,
+      masterProvinces:
+        Array.isArray(loaded.masterProvinces) && loaded.masterProvinces.length > 0
+          ? loaded.masterProvinces
+          : INITIAL_APP_STATE.masterProvinces,
+      masterStatuses:
+        Array.isArray(loaded.masterStatuses) && loaded.masterStatuses.length > 0
+          ? loaded.masterStatuses
+          : INITIAL_APP_STATE.masterStatuses,
+      docsENOP: Array.isArray(loaded.docsENOP) ? loaded.docsENOP : [],
+      docsESPPT: Array.isArray(loaded.docsESPPT) ? loaded.docsESPPT : [],
+      docsMerk: Array.isArray(loaded.docsMerk) ? loaded.docsMerk : [],
+      docsK3: Array.isArray(loaded.docsK3) ? loaded.docsK3 : [],
+      docsTanah: Array.isArray(loaded.docsTanah) ? loaded.docsTanah : [],
+      docsIMB: Array.isArray(loaded.docsIMB) ? loaded.docsIMB : [],
+      docsSLO: Array.isArray(loaded.docsSLO) ? loaded.docsSLO : [],
+      docsTimbangan: Array.isArray(loaded.docsTimbangan) ? loaded.docsTimbangan : [],
+      roles:
+        Array.isArray(loaded.roles) && loaded.roles.length > 0
+          ? loaded.roles
+          : INITIAL_APP_STATE.roles,
+      users:
+        Array.isArray(loaded.users) && loaded.users.length > 0
+          ? loaded.users
+          : INITIAL_APP_STATE.users,
+      currentUserId: nextCurrentUserId,
+      companyProfile:
+        loaded.companyProfile && loaded.companyProfile.namaPerusahaan
+          ? loaded.companyProfile
+          : current.companyProfile,
+    };
+
+    skipNextSupabaseSyncRef.current = true;
+    skipNextGasSyncRef.current = true;
+    skipNextServerSyncRef.current = true;
+    supabaseHydratedRef.current = true;
+    setState(mergedState);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(mergedState));
+      if (mergedState.companyProfile?.namaPerusahaan) {
+        localStorage.setItem(
+          'company_profile_backup_v1',
+          JSON.stringify(mergedState.companyProfile)
+        );
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    if (!isSupabaseConfigured()) {
+      return;
+    }
+
+    let cancelled = false;
+    loadAppStateFromSupabase()
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.success && res.hasData && res.state) {
+          applySupabaseLoadedState(res.state);
+        } else if (res.success && !res.hasData) {
+          supabaseHydratedRef.current = true;
+          await saveAppStateToSupabase(stateRef.current);
+        }
+      })
+      .catch(() => {
+        // Tetap gunakan state lokal jika sedang offline
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Auto-refresh logo, profil perusahaan, & daftar user dari Supabase saat tab HP/browser kembali aktif di halaman login
+  useEffect(() => {
+    if (isAuthenticated || !isSupabaseConfigured()) {
+      return;
+    }
+
+    const refreshSupabaseOnReturn = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastSupabaseVisibilitySyncRef.current < 15_000) return;
+      lastSupabaseVisibilitySyncRef.current = now;
+
+      loadAppStateFromSupabase()
+        .then((res) => {
+          if (res.success && res.hasData && res.state) {
+            applySupabaseLoadedState(res.state);
+          }
+        })
+        .catch(() => {
+          // ignore transient offline errors
+        });
+    };
+
+    window.addEventListener('focus', refreshSupabaseOnReturn);
+    document.addEventListener('visibilitychange', refreshSupabaseOnReturn);
+    return () => {
+      window.removeEventListener('focus', refreshSupabaseOnReturn);
+      document.removeEventListener('visibilitychange', refreshSupabaseOnReturn);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated]);
+
+  // Debounced auto-save ke Supabase saat data arsip/master berubah
+  useEffect(() => {
+    if (supabaseInitialMountRef.current) {
+      supabaseInitialMountRef.current = false;
+      return;
+    }
+    if (skipNextSupabaseSyncRef.current) {
+      skipNextSupabaseSyncRef.current = false;
+      return;
+    }
+    if (!isSupabaseConfigured() || !supabaseHydratedRef.current) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      saveAppStateToSupabase(state).catch(() => {
+        // Silent fallback: data remains safely stored locally until next save
+      });
+    }, 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [state]);
 
   // Sync auth session state across browser refreshes
   useEffect(() => {
@@ -808,13 +1150,15 @@ export default function App() {
     showToast('Dokumen Uji Timbangan telah dihapus.');
   };
 
-  // Helper penyimpanan instan ke localStorage + sinkronisasi langsung ke Google Sheets
+  // Helper penyimpanan instan ke localStorage + sinkronisasi langsung ke Supabase, server, & Google Sheets
   const persistAndSyncState = async (
     nextState: AppState,
     localMessage: string,
     syncedMessage?: string
   ) => {
     skipNextGasSyncRef.current = true;
+    skipNextServerSyncRef.current = true;
+    skipNextSupabaseSyncRef.current = true;
     setState(nextState);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
@@ -829,6 +1173,14 @@ export default function App() {
       }
     } catch {
       // ignore
+    }
+
+    if (isSupabaseConfigured()) {
+      await saveAppStateToSupabase(nextState);
+    }
+
+    if (isFirebaseSignedIn) {
+      await saveArchiveStateToServer(nextState);
     }
 
     if (isValidAppsScriptUrl(gasConfig.webAppUrl)) {
@@ -1088,8 +1440,38 @@ export default function App() {
     showToast(`Selamat datang, ${matchedUser.namaLengkap} (${matchedUser.level}).`);
   };
 
+  const handleGoogleSignIn = async (): Promise<{
+    success: boolean;
+    error?: string;
+  }> => {
+    setIsSigningInGoogle(true);
+    try {
+      await signInWithGoogleAccount();
+      showToast('Berhasil masuk menggunakan Akun Google.');
+      return { success: true };
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: string }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return { success: false, error: 'Login Google dibatalkan.' };
+      }
+      return {
+        success: false,
+        error:
+          'Gagal masuk dengan Google. Pastikan pop-up browser diizinkan lalu coba lagi.',
+      };
+    } finally {
+      setIsSigningInGoogle(false);
+    }
+  };
+
   const handleLogout = () => {
     setIsAuthenticated(false);
+    signOutGoogleAccount().catch(() => {
+      // ignore sign-out error
+    });
     try {
       localStorage.setItem(SESSION_AUTH_KEY, 'false');
       localStorage.removeItem(SESSION_VIEW_KEY);
@@ -1396,6 +1778,8 @@ export default function App() {
           state={state}
           onLoginSuccess={handleLandingLoginSuccess}
           onResetPassword={handleResetUserPassword}
+          onGoogleSignIn={handleGoogleSignIn}
+          isSigningInGoogle={isSigningInGoogle}
           isGasConnected={isValidAppsScriptUrl(gasConfig.webAppUrl)}
           isSyncingFromSheet={isReloadingFromSheets}
           onRefreshFromSheets={handleReloadFromGoogleSheets}

@@ -501,6 +501,7 @@ export async function testGasConnection(
     const res = await fetch(buildGetUrl(webAppUrl, 'ping', apiToken), {
       method: 'GET',
       redirect: 'follow',
+      cache: 'no-store',
     });
     const text = await res.text();
     let data: GasPingResponse;
@@ -642,6 +643,7 @@ export async function loadStateFromGas(
     const res = await fetch(buildGetUrl(webAppUrl, 'load', apiToken), {
       method: 'GET',
       redirect: 'follow',
+      cache: 'no-store',
     });
     const text = await res.text();
     let data: GasLoadResponse;

@@ -38,6 +38,7 @@ import { generateEBookPDF } from '../utils/generateEBookPdf';
 import { APPS_SCRIPT_SHEET_BLUEPRINT } from '../services/appsScriptStorage';
 import codeGsRaw from '../../gas/Code.gs?raw';
 import vercelJsonRaw from '../../vercel.json?raw';
+import supabaseSchemaRaw from '../../supabase/schema.sql?raw';
 
 interface EBookViewProps {
   state: AppState;
@@ -84,6 +85,19 @@ export const EBookView: React.FC<EBookViewProps> = ({ state, onNotify }) => {
     a.remove();
     URL.revokeObjectURL(url);
     onNotify('Berkas Code.gs berhasil diunduh.');
+  };
+
+  const handleDownloadSupabaseSql = () => {
+    const blob = new Blob([supabaseSchemaRaw], { type: 'text/sql;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'supabase-schema.sql';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    onNotify('Berkas supabase-schema.sql berhasil diunduh.');
   };
 
   const sqlTimbangan = `-- SKEMA DATABASE POSTGRESQL / SUPABASE
@@ -1173,39 +1187,95 @@ CREATE TABLE docs_slo (
             </div>
           </div>
 
-          {/* 3. Panduan Integrasi GitHub & Vercel */}
+          {/* 3. Panduan Integrasi GitHub, Vercel & Supabase */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <Rocket className="h-4 w-4 text-blue-700" />
-              <span>3. Panduan Integrasi GitHub &amp; Deploy ke Vercel</span>
+              <span>3. Panduan Integrasi GitHub, Vercel &amp; Supabase (supabase.com)</span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-2">
-                <div className="font-bold text-slate-900">A. Simpan Proyek ke GitHub</div>
-                <p className="text-slate-600 leading-relaxed">
-                  Push seluruh kode proyek ke repositori GitHub Anda (Private atau Public). File <code>vercel.json</code> sudah tersedia otomatis untuk SPA routing.
-                </p>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-2.5">
+                <div className="font-bold text-slate-900">A. Siapkan Proyek Supabase &amp; Push ke GitHub</div>
+                <ol className="list-decimal pl-4 space-y-1.5 text-slate-600 leading-relaxed">
+                  <li>
+                    Buka <strong>supabase.com</strong> → buat proyek baru → masuk ke menu <strong>SQL Editor</strong>, lalu tempel dan jalankan skrip <code>supabase/schema.sql</code> di bawah ini.
+                  </li>
+                  <li>
+                    Push seluruh kode proyek ke repositori <strong>GitHub</strong> Anda (Private/Public). File <code>vercel.json</code> sudah disiapkan untuk SPA routing &amp; anti-cache logo HP.
+                  </li>
+                  <li>
+                    Import repositori GitHub di <strong>vercel.com</strong> (Framework: <strong>Vite</strong>, Build: <code>npm run build</code>, Output: <code>dist</code>).
+                  </li>
+                </ol>
                 <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-[11px] text-slate-100 leading-relaxed">
 {vercelJsonRaw.trim()}
                 </pre>
               </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-2">
-                <div className="font-bold text-slate-900">B. Environment Variables di Vercel</div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-2.5">
+                <div className="font-bold text-slate-900">B. Environment Variables di Vercel (Supabase)</div>
                 <p className="text-slate-600 leading-relaxed">
-                  Import repositori GitHub di <strong>vercel.com</strong> (Framework: <strong>Vite</strong>, Build: <code>npm run build</code>, Output: <code>dist</code>), lalu isi variabel berikut di <strong>Project Settings → Environment Variables</strong>:
+                  Buka <strong>Supabase → Project Settings → API</strong> untuk menyalin <em>Project URL</em> dan <em>anon public key</em>, lalu masukkan di <strong>Vercel → Project Settings → Environment Variables</strong> dan lakukan <strong>Redeploy</strong>:
                 </p>
-                <div className="rounded-lg border border-blue-200 bg-white p-3 font-mono text-[11px] text-slate-800 space-y-1.5">
+                <div className="rounded-lg border border-emerald-200 bg-white p-3 font-mono text-[11px] text-slate-800 space-y-2">
                   <div>
-                    <strong className="text-blue-800">VITE_GAS_WEBAPP_URL</strong>
-                    <div className="text-slate-500">https://script.google.com/macros/s/.../exec</div>
+                    <strong className="text-emerald-800">VITE_SUPABASE_URL</strong>
+                    <div className="text-slate-500">https://xxxx-project-ref.supabase.co</div>
                   </div>
-                  <div className="pt-1 border-t border-slate-100">
-                    <strong className="text-blue-800">VITE_GAS_API_TOKEN</strong>{' '}
-                    <span className="text-slate-400">(opsional)</span>
-                    <div className="text-slate-500">Samakan dengan API_TOKEN di Code.gs jika dipakai</div>
+                  <div className="pt-1.5 border-t border-slate-100">
+                    <strong className="text-emerald-800">VITE_SUPABASE_ANON_KEY</strong>
+                    <div className="text-slate-500">eyJhbGciOiJIUzI1NiIsInR5cCI6... (anon public key)</div>
                   </div>
                 </div>
+                <p className="text-slate-600 leading-relaxed">
+                  Setelah aktif, logo perusahaan di Laptop &amp; HP, daftar pengguna, hak akses, dan seluruh 8 kategori arsip otomatis tersimpan ke Supabase PostgreSQL sambil tetap mendukung ekspor <strong>Excel (.xlsx)</strong>, <strong>PDF</strong>, dan <strong>Label 3×8 cm</strong>.
+                </p>
+                <div className="rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-[11px] text-slate-700 space-y-1">
+                  <div className="text-[10px] font-sans font-semibold text-slate-500 uppercase">Opsional (Google Sheets)</div>
+                  <div><strong className="text-blue-800">VITE_GAS_WEBAPP_URL</strong> / <strong className="text-blue-800">VITE_GAS_API_TOKEN</strong></div>
+                </div>
               </div>
+            </div>
+
+            {/* Skrip SQL Supabase siap salin & unduh */}
+            <div className="rounded-xl border border-slate-800 bg-slate-950 text-slate-100 overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <Database className="h-4 w-4 text-emerald-400" />
+                  <span className="font-mono text-xs font-bold text-white">
+                    Skrip Database Supabase: supabase/schema.sql ({supabaseSchemaRaw.split('\n').length} baris)
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyCode(supabaseSchemaRaw, 'supabase-schema-sql', 'Skrip supabase/schema.sql')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-600 transition-colors cursor-pointer"
+                  >
+                    {copiedSql === 'supabase-schema-sql' ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Tersalin</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>Salin schema.sql</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadSupabaseSql}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-700 transition-colors cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Unduh .sql</span>
+                  </button>
+                </div>
+              </div>
+              <pre className="max-h-[360px] overflow-auto p-4 font-mono text-[11px] leading-relaxed text-emerald-200/95">
+                <code>{supabaseSchemaRaw}</code>
+              </pre>
             </div>
           </div>
 

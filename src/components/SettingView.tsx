@@ -22,6 +22,7 @@ import {
   Inbox,
   CalendarClock,
   KeyRound,
+  Smartphone,
 } from 'lucide-react';
 import {
   AppState,
@@ -32,6 +33,11 @@ import {
 } from '../types';
 import { DEFAULT_COMPANY_LOGO_SVG } from '../data/seedData';
 import { formatIndonesianDate, evaluateDateDeadline } from '../utils/archiveHelpers';
+import {
+  buildDeviceSyncShareUrl,
+  getGasConfig,
+  isValidAppsScriptUrl,
+} from '../services/appsScriptStorage';
 
 interface SettingViewProps {
   activeSubTab: 'setting' | 'setting-company';
@@ -674,7 +680,7 @@ export const SettingView: React.FC<SettingViewProps> = ({
               </div>
 
               {/* Button Simpan */}
-              <div className="pt-2">
+              <div className="pt-2 flex flex-wrap items-center gap-3">
                 <button
                   type="submit"
                   className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 px-6 py-3 text-sm font-semibold text-white shadow-xs transition-colors cursor-pointer"
@@ -682,28 +688,78 @@ export const SettingView: React.FC<SettingViewProps> = ({
                   <Check className="h-4 w-4 stroke-[2.5]" />
                   <span>Simpan Perubahan Company</span>
                 </button>
+                {(companyName.trim() !== (state.companyProfile?.namaPerusahaan || '').trim() ||
+                  companyLogoDataUrl !== (state.companyProfile?.logoDataUrl || DEFAULT_COMPANY_LOGO_SVG)) && (
+                  <span className="text-xs font-semibold text-amber-700">
+                    Ada perubahan belum disimpan — klik tombol Simpan di samping agar tersinkron ke Laptop &amp; HP.
+                  </span>
+                )}
               </div>
             </form>
 
             {/* Pratinjau Logo & Identitas Aktif */}
-            <div className="mt-8 border-t border-blue-100/90 pt-5 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-3.5">
-                <span className="text-xs font-semibold text-slate-500">Logo Aktif Saat Ini:</span>
-                <div className="flex h-12 w-20 items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 shadow-2xs">
-                  <img
-                    src={companyLogoDataUrl || DEFAULT_COMPANY_LOGO_SVG}
-                    alt="Logo Perusahaan"
-                    className="max-h-full max-w-full object-contain"
-                  />
+            <div className="mt-8 border-t border-blue-100/90 pt-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5">
+                  <span className="text-xs font-semibold text-slate-500">Logo Aktif Saat Ini:</span>
+                  <div className="flex h-12 w-20 items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 shadow-2xs">
+                    <img
+                      src={companyLogoDataUrl || DEFAULT_COMPANY_LOGO_SVG}
+                      alt="Logo Perusahaan"
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                  <div className="text-xs">
+                    <div className="font-semibold text-slate-800">{companyName || 'PT Kusuka Prima Nusantara'}</div>
+                    <div className="text-[11px] text-slate-500 font-mono">{companyLogoFileName}</div>
+                  </div>
                 </div>
-                <div className="text-xs">
-                  <div className="font-semibold text-slate-800">{companyName || 'PT Kusuka Prima Nusantara'}</div>
-                  <div className="text-[11px] text-slate-500 font-mono">{companyLogoFileName}</div>
-                </div>
+                <span className="text-[11px] text-slate-400">
+                  Nama &amp; logo otomatis diterapkan ke Sidebar, Portal Awal, Dashboard, E-Book, Laporan Excel &amp; PDF, serta Google Sheets
+                </span>
               </div>
-              <span className="text-[11px] text-slate-400">
-                Nama &amp; logo otomatis diterapkan ke Sidebar, Portal Awal, Dashboard, E-Book, Laporan Excel &amp; PDF, serta Google Sheets
-              </span>
+
+              {/* Status Sinkronisasi Logo ke HP */}
+              <div
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
+                  isGasConnected
+                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                    : 'border-amber-200 bg-amber-50/80 text-amber-900'
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold">
+                    {isGasConnected
+                      ? 'Logo Tersinkron ke Google Sheets (Siap Tampil di HP)'
+                      : 'Logo Baru Hanya Tersimpan Lokal di Perangkat Ini (Belum Tersambung Google Sheets)'}
+                  </div>
+                  <p className="mt-0.5 text-[11px] opacity-90 leading-relaxed">
+                    {isGasConnected
+                      ? 'Agar HP langsung menampilkan logo terbaru ini tanpa input manual, klik tombol di samping lalu kirim & buka linknya di browser HP.'
+                      : 'Browser Laptop dan HP memiliki penyimpanan terpisah. Agar logo baru muncul di HP, hubungkan Google Apps Script (Setting → Apps Script & Deploy) lalu buka Link Login HP di ponsel Anda.'}
+                  </p>
+                </div>
+                {isGasConnected && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cfg = getGasConfig();
+                      if (!isValidAppsScriptUrl(cfg.webAppUrl)) return;
+                      const shareUrl = buildDeviceSyncShareUrl(cfg.webAppUrl, cfg.apiToken);
+                      navigator.clipboard.writeText(shareUrl);
+                      if (onNotify) {
+                        onNotify(
+                          'Link Login HP (Auto-Sinkron Logo) berhasil disalin! Kirim & buka link ini di HP Anda.'
+                        );
+                      }
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+                  >
+                    <Smartphone className="h-3.5 w-3.5" />
+                    Salin Link HP (Tampilkan Logo di HP)
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
