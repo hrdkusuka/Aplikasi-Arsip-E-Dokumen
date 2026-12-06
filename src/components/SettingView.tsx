@@ -603,18 +603,14 @@ export const SettingView: React.FC<SettingViewProps> = ({
               disabled={isReloadingFromSheets}
               onClick={onReloadFromGoogleSheets}
               className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-              title={
-                isGasConnected
-                  ? 'Muat ulang data riil terbaru langsung dari Google Sheets Anda'
-                  : 'Hubungkan URL Apps Script di menu Setting > Apps Script & Deploy terlebih dahulu'
-              }
+              title="Muat ulang data & logo terbaru dari database"
             >
               <RotateCcw
                 className={`h-3.5 w-3.5 text-emerald-700 ${isReloadingFromSheets ? 'animate-spin' : ''}`}
               />
               {isReloadingFromSheets
-                ? 'Memuat dari Google Sheets...'
-                : 'Muat Data Google Sheets'}
+                ? 'Memuat Ulang...'
+                : 'Muat Ulang Data'}
             </button>
           )}
         </div>
@@ -715,50 +711,8 @@ export const SettingView: React.FC<SettingViewProps> = ({
                   </div>
                 </div>
                 <span className="text-[11px] text-slate-400">
-                  Nama &amp; logo otomatis diterapkan ke Sidebar, Portal Awal, Dashboard, E-Book, Laporan Excel &amp; PDF, serta Google Sheets
+                  Nama &amp; logo otomatis diterapkan ke Sidebar, Portal Awal, Dashboard, E-Book, serta Laporan Excel &amp; PDF
                 </span>
-              </div>
-
-              {/* Status Sinkronisasi Logo ke HP */}
-              <div
-                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
-                  isGasConnected
-                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                    : 'border-amber-200 bg-amber-50/80 text-amber-900'
-                }`}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="font-semibold">
-                    {isGasConnected
-                      ? 'Logo Tersinkron ke Google Sheets (Siap Tampil di HP)'
-                      : 'Logo Baru Hanya Tersimpan Lokal di Perangkat Ini (Belum Tersambung Google Sheets)'}
-                  </div>
-                  <p className="mt-0.5 text-[11px] opacity-90 leading-relaxed">
-                    {isGasConnected
-                      ? 'Agar HP langsung menampilkan logo terbaru ini tanpa input manual, klik tombol di samping lalu kirim & buka linknya di browser HP.'
-                      : 'Browser Laptop dan HP memiliki penyimpanan terpisah. Agar logo baru muncul di HP, hubungkan Google Apps Script (Setting → Apps Script & Deploy) lalu buka Link Login HP di ponsel Anda.'}
-                  </p>
-                </div>
-                {isGasConnected && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const cfg = getGasConfig();
-                      if (!isValidAppsScriptUrl(cfg.webAppUrl)) return;
-                      const shareUrl = buildDeviceSyncShareUrl(cfg.webAppUrl, cfg.apiToken);
-                      navigator.clipboard.writeText(shareUrl);
-                      if (onNotify) {
-                        onNotify(
-                          'Link Login HP (Auto-Sinkron Logo) berhasil disalin! Kirim & buka link ini di HP Anda.'
-                        );
-                      }
-                    }}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
-                  >
-                    <Smartphone className="h-3.5 w-3.5" />
-                    Salin Link HP (Tampilkan Logo di HP)
-                  </button>
-                )}
               </div>
             </div>
           </div>

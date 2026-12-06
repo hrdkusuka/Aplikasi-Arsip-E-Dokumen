@@ -8,7 +8,6 @@ import {
   ArrowLeft,
   CheckCircle2,
   RefreshCw,
-  Link2,
 } from 'lucide-react';
 import { AppState, UserAccount } from '../types';
 
@@ -18,13 +17,9 @@ interface LandingLoginPageProps {
   onResetPassword: (userId: string, newPassword: string) => void;
   onGoogleSignIn?: () => Promise<{ success: boolean; error?: string }>;
   isSigningInGoogle?: boolean;
-  isGasConnected?: boolean;
-  isSyncingFromSheet?: boolean;
-  onRefreshFromSheets?: () => Promise<void> | void;
-  onConnectGasFromLogin?: (
-    webAppUrl: string,
-    apiToken?: string
-  ) => Promise<{ success: boolean; message: string }>;
+  canSyncCloud?: boolean;
+  isSyncingCloud?: boolean;
+  onRefreshCloud?: () => Promise<void> | void;
 }
 
 export const LandingLoginPage: React.FC<LandingLoginPageProps> = ({
@@ -33,10 +28,9 @@ export const LandingLoginPage: React.FC<LandingLoginPageProps> = ({
   onResetPassword,
   onGoogleSignIn,
   isSigningInGoogle = false,
-  isGasConnected = false,
-  isSyncingFromSheet = false,
-  onRefreshFromSheets,
-  onConnectGasFromLogin,
+  canSyncCloud = false,
+  isSyncingCloud = false,
+  onRefreshCloud,
 }) => {
   // Auth Card Mode: 'login' | 'forgot-verify' | 'forgot-reset' | 'forgot-done'
   const [authMode, setAuthMode] = useState<
@@ -57,40 +51,9 @@ export const LandingLoginPage: React.FC<LandingLoginPageProps> = ({
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
 
-  // Mobile / Cross-device Google Sheets quick connect state
-  const [showGasConnectForm, setShowGasConnectForm] = useState(false);
-  const [gasUrlInput, setGasUrlInput] = useState('');
-  const [gasTokenInput, setGasTokenInput] = useState('');
-  const [gasConnectStatus, setGasConnectStatus] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
-  const [isConnectingGas, setIsConnectingGas] = useState(false);
-
   const companyLogo = state.companyProfile?.logoDataUrl?.trim() || '';
   const companyName = state.companyProfile?.namaPerusahaan?.trim() || 'Arsip Dokumen';
   const logoRenderKey = `${companyLogo.length}-${companyLogo.slice(0, 48)}`;
-
-  const handleQuickGasConnect = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!onConnectGasFromLogin) return;
-    setGasConnectStatus(null);
-    setIsConnectingGas(true);
-    try {
-      const res = await onConnectGasFromLogin(gasUrlInput.trim(), gasTokenInput.trim());
-      setGasConnectStatus({
-        type: res.success ? 'success' : 'error',
-        message: res.message,
-      });
-      if (res.success) {
-        setShowGasConnectForm(false);
-        setGasUrlInput('');
-        setGasTokenInput('');
-      }
-    } finally {
-      setIsConnectingGas(false);
-    }
-  };
 
   const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,16 +208,16 @@ export const LandingLoginPage: React.FC<LandingLoginPageProps> = ({
         </a>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {isGasConnected && onRefreshFromSheets && (
+          {canSyncCloud && onRefreshCloud && (
             <button
               type="button"
-              onClick={() => onRefreshFromSheets()}
-              disabled={isSyncingFromSheet}
-              title="Muat ulang logo, nama perusahaan, dan data terbaru dari Google Sheets"
+              onClick={() => onRefreshCloud()}
+              disabled={isSyncingCloud}
+              title="Muat ulang logo, nama perusahaan, dan data terbaru"
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-2.5 sm:px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/20 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${isSyncingFromSheet ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Sinkron</span>
+              <RefreshCw className={`h-3.5 w-3.5 ${isSyncingCloud ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Muat Ulang</span>
             </button>
           )}
           <button
@@ -702,105 +665,6 @@ export const LandingLoginPage: React.FC<LandingLoginPageProps> = ({
                   </button>
                 </div>
               )}
-
-              {/* Cross-Device / Mobile Google Sheets Sync Footer */}
-              <div className="mt-5 border-t border-blue-200/80 pt-3.5">
-                {gasConnectStatus && (
-                  <div
-                    className={`mb-2.5 rounded-lg border px-3 py-2 text-[11px] font-medium ${
-                      gasConnectStatus.type === 'success'
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                        : 'border-rose-200 bg-rose-50 text-rose-800'
-                    }`}
-                  >
-                    {gasConnectStatus.message}
-                  </div>
-                )}
-
-                {isGasConnected ? (
-                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <span className="font-semibold text-emerald-800">
-                        Tersinkron Google Sheets
-                      </span>
-                      {onRefreshFromSheets && (
-                        <button
-                          type="button"
-                          onClick={() => onRefreshFromSheets()}
-                          disabled={isSyncingFromSheet}
-                          className="inline-flex items-center gap-1 rounded bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-800 border border-blue-200 hover:bg-blue-50 disabled:opacity-60 cursor-pointer"
-                        >
-                          <RefreshCw
-                            className={`h-3 w-3 ${isSyncingFromSheet ? 'animate-spin' : ''}`}
-                          />
-                          {isSyncingFromSheet
-                            ? 'Menyinkronkan...'
-                            : 'Muat Ulang Logo & Data'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  onConnectGasFromLogin && (
-                    <div className="rounded-lg border border-amber-300 bg-amber-50/90 p-3">
-                      <div className="text-[11px] font-semibold text-amber-950">
-                        Perangkat ini belum terhubung ke Google Sheets
-                      </div>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-amber-900/90">
-                        Logo yang tampil saat ini masih logo bawaan perangkat ini. Untuk menampilkan logo &amp; data yang sudah diubah di Laptop, buka <strong>Link Login HP</strong> dari Laptop atau tempel URL Apps Script di bawah.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setShowGasConnectForm((prev) => !prev)}
-                        className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-amber-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-amber-700 cursor-pointer"
-                      >
-                        <Link2 className="h-3.5 w-3.5" />
-                        {showGasConnectForm
-                          ? 'Tutup Form Koneksi'
-                          : 'Hubungkan Google Sheets Sekarang'}
-                      </button>
-
-                      {showGasConnectForm && (
-                        <form
-                          onSubmit={handleQuickGasConnect}
-                          className="mt-2.5 space-y-2 rounded-lg border border-amber-200 bg-white p-3"
-                        >
-                          <p className="text-[11px] text-slate-600 leading-relaxed">
-                            Tempel URL Web App Google Apps Script (<code className="font-mono">.../exec</code>) yang sama dengan Laptop:
-                          </p>
-                          <input
-                            type="url"
-                            required
-                            value={gasUrlInput}
-                            onChange={(e) => setGasUrlInput(e.target.value)}
-                            placeholder="https://script.google.com/macros/s/.../exec"
-                            className="w-full rounded-md border border-blue-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-900 focus:border-blue-700 focus:outline-none"
-                          />
-                          <input
-                            type="text"
-                            value={gasTokenInput}
-                            onChange={(e) => setGasTokenInput(e.target.value)}
-                            placeholder="Token API (opsional, kosongkan jika tidak diatur)"
-                            className="w-full rounded-md border border-blue-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-900 focus:border-blue-700 focus:outline-none"
-                          />
-                          <button
-                            type="submit"
-                            disabled={isConnectingGas}
-                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-blue-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-800 disabled:opacity-60 cursor-pointer"
-                          >
-                            <RefreshCw
-                              className={`h-3.5 w-3.5 ${isConnectingGas ? 'animate-spin' : ''}`}
-                            />
-                            {isConnectingGas
-                              ? 'Menghubungkan & Memuat Logo...'
-                              : 'Hubungkan & Muat Logo Terbaru'}
-                          </button>
-                        </form>
-                      )}
-                    </div>
-                  )
-                )}
-              </div>
             </div>
           </div>
         </section>

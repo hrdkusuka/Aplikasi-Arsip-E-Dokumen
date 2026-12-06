@@ -22,6 +22,7 @@ import {
 import { AppState } from '../types';
 import codeGsRaw from '../../gas/Code.gs?raw';
 import vercelJsonRaw from '../../vercel.json?raw';
+import supabaseSchemaRaw from '../../supabase/schema.sql?raw';
 import {
   APPS_SCRIPT_SHEET_BLUEPRINT,
   buildDeviceSyncShareUrl,
@@ -40,10 +41,12 @@ interface AppsScriptStorageViewProps {
   gasSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
   onUpdateGasConfig: (next: GasConfig) => void;
   onHydrateStateFromSheet: (nextState: AppState) => void;
+  onPushToSupabase?: () => Promise<{ success: boolean; message: string }>;
+  onReloadFromSupabase?: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
-type SubTab = 'koneksi' | 'code-gs' | 'panduan-gas' | 'github-vercel';
+type SubTab = 'supabase' | 'github-vercel' | 'koneksi' | 'code-gs' | 'panduan-gas';
 
 export const AppsScriptStorageView: React.FC<AppsScriptStorageViewProps> = ({
   state,
@@ -51,9 +54,17 @@ export const AppsScriptStorageView: React.FC<AppsScriptStorageViewProps> = ({
   gasSyncStatus,
   onUpdateGasConfig,
   onHydrateStateFromSheet,
+  onPushToSupabase,
+  onReloadFromSupabase,
   onNotify,
 }) => {
-  const [activeTab, setActiveTab] = useState<SubTab>('koneksi');
+  const [activeTab, setActiveTab] = useState<SubTab>('supabase');
+  const [isPushingSupabase, setIsPushingSupabase] = useState(false);
+  const [isPullingSupabase, setIsPullingSupabase] = useState(false);
+  const [supabaseFeedback, setSupabaseFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
   const [urlInput, setUrlInput] = useState(gasConfig.webAppUrl);
   const [tokenInput, setTokenInput] = useState(gasConfig.apiToken);
   const [isTesting, setIsTesting] = useState(false);
@@ -280,14 +291,37 @@ export const AppsScriptStorageView: React.FC<AppsScriptStorageViewProps> = ({
     );
   };
 
-  const envSnippet = `VITE_GAS_WEBAPP_URL="${urlInput.trim() || 'https://script.google.com/macros/s/MASUKKAN_ID_DEPLOY_ANDA/exec'}"\nVITE_GAS_API_TOKEN="${tokenInput.trim()}"`;
+  const handlePushSupabaseClick = async () => {
+    if (!onPushToSupabase) return;
+    setIsPushingSupabase(true);
+    setSupabaseFeedback(null);
+    try {
+      const res = await onPushToSupabase();
+      setSupabaseFeedback({
+        type: res.success ? 'success' : 'error',
+        message: res.message,
+      });
+    } finally {
+      setIsPushingSupabase(false);
+    }
+  };
 
-  const gitCommandsSnippet = `git init
-git add .
-git commit -m "Deploy Arsip Dokumen dengan penyimpanan Google Sheets Apps Script"
-git branch -M main
-git remote add origin https://github.com/USERNAME_GITHUB/arsip-dokumen.git
-git push -u origin main`;
+  const handlePullSupabaseClick = async () => {
+    if (!onReloadFromSupabase) return;
+    setIsPullingSupabase(true);
+    setSupabaseFeedback(null);
+    try {
+      await onReloadFromSupabase();
+    } finally {
+      setIsPullingSupabase(false);
+    }
+  };
+
+  const envSnippet = `VITE_SUPABASE_URL="https://xxxx-project-ref.supabase.co"\nVITE_SUPABASE_ANON_KEY="sb_publishable_atau_eyJhbGciOi..."`;
+
+  const gitCommandsSnippet = `git add .
+git commit -m "Hubungkan Arsip Dokumen dengan Supabase & Vercel"
+git push origin main`;
 
   return (
     <div className="space-y-6">
@@ -300,33 +334,22 @@ git push -u origin main`;
             </div>
             <div>
               <h1 className="text-lg font-bold tracking-tight text-slate-900">
-                Penyimpanan Google Sheets (Apps Script) &amp; Deploy GitHub / Vercel
+                Database Supabase &amp; Deploy GitHub / Vercel
               </h1>
               <p className="mt-0.5 text-xs text-slate-600 leading-relaxed">
-                Database 15 tab Google Sheets terstruktur lewat deploy <code className="font-mono font-semibold text-slate-800">Code.gs</code> tanpa konfigurasi OAuth rumit — siap dipakai di AI Studio maupun di-deploy ke GitHub &amp; Vercel.
+                Penyimpanan utama PostgreSQL di <strong>supabase.com</strong> agar logo di Laptop &amp; HP, daftar pengguna, dan seluruh 8 kategori arsip tersinkron otomatis sambil tetap mendukung ekspor Excel, PDF, dan Label 3×8 cm.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {gasConfig.spreadsheetUrl && (
-              <a
-                href={gasConfig.spreadsheetUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                <span>Buka Spreadsheet</span>
-              </a>
-            )}
             <button
               type="button"
-              onClick={() => downloadFile(codeGsRaw, 'Code.gs', 'text/javascript;charset=utf-8')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              onClick={() => downloadFile(supabaseSchemaRaw, 'supabase-schema.sql', 'text/sql;charset=utf-8')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Unduh Code.gs</span>
+              <span>Unduh schema.sql</span>
             </button>
           </div>
         </div>
@@ -335,41 +358,15 @@ git push -u origin main`;
         <div className="mt-5 flex flex-wrap items-center gap-1.5 border-t border-slate-200 pt-4">
           <button
             type="button"
-            onClick={() => setActiveTab('koneksi')}
+            onClick={() => setActiveTab('supabase')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-              activeTab === 'koneksi'
-                ? 'bg-blue-700 text-white'
+              activeTab === 'supabase'
+                ? 'bg-emerald-700 text-white'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
-            <Table2 className="h-3.5 w-3.5" />
-            <span>Koneksi &amp; Struktur 15 Tab</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('code-gs')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-              activeTab === 'code-gs'
-                ? 'bg-blue-700 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <Code className="h-3.5 w-3.5" />
-            <span>Kode Code.gs ({codeLineCount} baris)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('panduan-gas')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-              activeTab === 'panduan-gas'
-                ? 'bg-blue-700 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5" />
-            <span>Panduan Deploy Apps Script</span>
+            <Database className="h-3.5 w-3.5" />
+            <span>Supabase (Utama) &amp; Skrip SQL</span>
           </button>
 
           <button
@@ -382,10 +379,154 @@ git push -u origin main`;
             }`}
           >
             <Rocket className="h-3.5 w-3.5" />
-            <span>Integrasi GitHub &amp; Vercel</span>
+            <span>Deploy GitHub &amp; Vercel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('koneksi')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === 'koneksi'
+                ? 'bg-slate-800 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Table2 className="h-3.5 w-3.5" />
+            <span>Google Sheets (Opsional)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('code-gs')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === 'code-gs'
+                ? 'bg-slate-800 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Code className="h-3.5 w-3.5" />
+            <span>Code.gs ({codeLineCount} baris)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('panduan-gas')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === 'panduan-gas'
+                ? 'bg-slate-800 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span>Panduan Apps Script</span>
           </button>
         </div>
       </div>
+
+      {/* ================================================================= */}
+      {/* TAB 0: SUPABASE UTAMA & SKRIP SQL                                 */}
+      {/* ================================================================= */}
+      {activeTab === 'supabase' && (
+        <div className="space-y-6">
+          <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center border-b border-slate-200 pb-4">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Sinkronisasi Manual ke Supabase (PostgreSQL)
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Kirim seluruh data saat ini (Logo Perusahaan, {state.users.length} Pengguna, {state.masterLocations.length} Lokasi Arsip, {totalDocs} Dokumen) ke tabel Supabase Anda atau muat ulang data terbaru.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePushSupabaseClick}
+                  disabled={isPushingSupabase}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer"
+                >
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  <span>{isPushingSupabase ? 'Menyimpan...' : 'Simpan Semua Data ke Supabase'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePullSupabaseClick}
+                  disabled={isPullingSupabase}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 transition-colors cursor-pointer"
+                >
+                  <DownloadCloud className="h-3.5 w-3.5" />
+                  <span>{isPullingSupabase ? 'Memuat...' : 'Muat Ulang dari Supabase'}</span>
+                </button>
+              </div>
+            </div>
+
+            {supabaseFeedback && (
+              <div
+                className={`rounded-lg border px-4 py-3 text-xs font-medium ${
+                  supabaseFeedback.type === 'success'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-rose-200 bg-rose-50 text-rose-800'
+                }`}
+              >
+                {supabaseFeedback.message}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-1">
+                <div className="font-bold text-slate-900">1. Jalankan schema.sql</div>
+                <p className="text-slate-600 leading-relaxed">
+                  Buka <strong>supabase.com → SQL Editor → New query</strong>, tempel skrip SQL di bawah ini, lalu klik <strong>Run</strong>.
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-1">
+                <div className="font-bold text-slate-900">2. Isi 2 Env di Vercel</div>
+                <p className="text-slate-600 leading-relaxed">
+                  Masukkan <code className="font-mono font-semibold">VITE_SUPABASE_URL</code> dan <code className="font-mono font-semibold">VITE_SUPABASE_ANON_KEY</code> di <strong>Vercel → Settings → Environment Variables</strong> (centang Production).
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-1">
+                <div className="font-bold text-slate-900">3. Redeploy Tanpa Cache</div>
+                <p className="text-slate-600 leading-relaxed">
+                  Di <strong>Vercel → Deployments</strong>, klik <strong>Redeploy</strong> dan hilangkan centang <em>Use existing Build Cache</em>.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-950 text-slate-100 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Database className="h-4 w-4 text-emerald-400" />
+                <span className="font-mono text-xs font-bold text-white">
+                  supabase/schema.sql ({supabaseSchemaRaw.split('\n').length} baris)
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => copyText(supabaseSchemaRaw, 'supabase-sql', 'Skrip supabase/schema.sql')}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-600 transition-colors cursor-pointer"
+                >
+                  {copiedKey === 'supabase-sql' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedKey === 'supabase-sql' ? 'Tersalin' : 'Salin schema.sql'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadFile(supabaseSchemaRaw, 'supabase-schema.sql', 'text/sql;charset=utf-8')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-700 transition-colors cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Unduh .sql</span>
+                </button>
+              </div>
+            </div>
+            <pre className="max-h-[420px] overflow-auto p-4 font-mono text-[11px] leading-relaxed text-emerald-200/95">
+              <code>{supabaseSchemaRaw}</code>
+            </pre>
+          </div>
+        </div>
+      )}
 
       {/* ================================================================= */}
       {/* TAB 1: KONEKSI APPS SCRIPT & STRUKTUR 15 TAB                      */}
@@ -865,7 +1006,7 @@ git push -u origin main`;
                   </pre>
                 </div>
                 <p className="mt-1.5 text-[11px] text-slate-500">
-                  Dengan mengisi <code className="font-mono font-semibold">VITE_GAS_WEBAPP_URL</code> di Vercel, seluruh staf yang membuka URL Vercel Anda langsung terhubung ke Google Sheets yang sama secara otomatis.
+                  Dengan mengisi <code className="font-mono font-semibold">VITE_SUPABASE_URL</code> dan <code className="font-mono font-semibold">VITE_SUPABASE_ANON_KEY</code> di Vercel lalu Redeploy tanpa Build Cache, seluruh Laptop &amp; HP otomatis terhubung ke Supabase yang sama.
                 </p>
               </div>
             </div>

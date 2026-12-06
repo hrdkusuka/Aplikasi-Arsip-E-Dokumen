@@ -387,9 +387,9 @@ export default function App() {
     }
   }, [state.companyProfile?.logoDataUrl]);
 
-  // Auto-load data riil terbaru dari Google Sheets setiap kali aplikasi dibuka jika Apps Script sudah terhubung
+  // Auto-load data riil terbaru dari Google Sheets hanya jika Supabase tidak aktif
   useEffect(() => {
-    if (!isValidAppsScriptUrl(gasConfig.webAppUrl)) {
+    if (isSupabaseConfigured() || !isValidAppsScriptUrl(gasConfig.webAppUrl)) {
       return;
     }
 
@@ -442,10 +442,10 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Auto-refresh profil perusahaan, logo, & user dari Google Sheets saat tab HP/browser kembali aktif di halaman login
+  // Auto-refresh profil perusahaan, logo, & user dari Google Sheets hanya jika Supabase tidak aktif
   const lastVisibilitySyncRef = useRef<number>(0);
   useEffect(() => {
-    if (isAuthenticated || !isValidAppsScriptUrl(gasConfig.webAppUrl)) {
+    if (isSupabaseConfigured() || isAuthenticated || !isValidAppsScriptUrl(gasConfig.webAppUrl)) {
       return;
     }
 
@@ -490,7 +490,7 @@ export default function App() {
       skipNextGasSyncRef.current = false;
       return;
     }
-    if (!gasConfig.autoSync || !isValidAppsScriptUrl(gasConfig.webAppUrl)) {
+    if (isSupabaseConfigured() || !gasConfig.autoSync || !isValidAppsScriptUrl(gasConfig.webAppUrl)) {
       return;
     }
 
@@ -1175,17 +1175,22 @@ export default function App() {
       // ignore
     }
 
-    let supabaseSaved = false;
-    let supabaseError: string | null = null;
     if (isSupabaseConfigured()) {
       const supaRes = await saveAppStateToSupabase(nextState);
+      if (isFirebaseSignedIn) {
+        await saveArchiveStateToServer(nextState);
+      }
       if (supaRes.success) {
         supabaseHydratedRef.current = true;
-        supabaseSaved = true;
+        showToast(`${localMessage.replace(/\.$/, '')} & tersimpan ke Supabase.`);
       } else {
-        supabaseError = supaRes.error || 'Gagal menulis ke tabel Supabase';
-        console.error('Supabase save error:', supabaseError);
+        const supaErr = supaRes.error || 'Gagal menulis ke tabel Supabase';
+        console.error('Supabase save error:', supaErr);
+        showToast(
+          `${localMessage} di browser ini, namun gagal menyimpan ke Supabase (${supaErr}).`
+        );
       }
+      return;
     }
 
     if (isFirebaseSignedIn) {
@@ -1210,18 +1215,6 @@ export default function App() {
       showToast(
         `${localMessage} di browser ini, namun gagal tersinkron ke Google Sheets (${res.error || 'cek koneksi Apps Script'}).`
       );
-      return;
-    }
-
-    if (supabaseError) {
-      showToast(
-        `${localMessage} di browser ini, namun gagal menyimpan ke Supabase (${supabaseError}).`
-      );
-      return;
-    }
-
-    if (supabaseSaved) {
-      showToast(`${localMessage.replace(/\.$/, '')} & tersimpan ke Supabase.`);
       return;
     }
 
@@ -1571,9 +1564,27 @@ export default function App() {
   };
 
   const handleReloadFromGoogleSheets = async () => {
+    if (isSupabaseConfigured()) {
+      setIsReloadingFromSheets(true);
+      try {
+        const res = await loadAppStateFromSupabase();
+        if (res.success && res.hasData && res.state) {
+          applySupabaseLoadedState(res.state);
+          showToast('Data & logo terbaru berhasil dimuat ulang dari Supabase.');
+        } else if (res.success && !res.hasData) {
+          showToast('Tabel Supabase masih kosong. Klik "Simpan Semua Data ke Supabase" di menu Database & Deploy.');
+        } else {
+          showToast(res.error || 'Gagal memuat data dari Supabase.');
+        }
+      } finally {
+        setIsReloadingFromSheets(false);
+      }
+      return;
+    }
+
     if (!isValidAppsScriptUrl(gasConfig.webAppUrl)) {
       showToast(
-        'URL Google Apps Script belum terhubung. Silakan atur di menu Setting → Apps Script & Deploy terlebih dahulu.'
+        'Database Supabase belum aktif di Environment Variables Vercel. Lihat panduan di menu Setting → Database & Deploy.'
       );
       setActiveView('setting-apps-script');
       return;
@@ -1600,6 +1611,28 @@ export default function App() {
     } finally {
       setIsReloadingFromSheets(false);
     }
+  };
+
+  const handlePushAllToSupabase = async (): Promise<{ success: boolean; message: string }> => {
+    if (!isSupabaseConfigured()) {
+      return {
+        success: false,
+        message:
+          'Variabel VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY belum terbaca di build ini. Pastikan sudah diisi di Vercel lalu Redeploy tanpa Build Cache.',
+      };
+    }
+    const res = await saveAppStateToSupabase(stateRef.current);
+    if (res.success) {
+      supabaseHydratedRef.current = true;
+      showToast('Seluruh data (logo, user, master, dan 8 kategori arsip) berhasil disimpan ke Supabase.');
+      return {
+        success: true,
+        message: 'Seluruh data berhasil tersimpan ke tabel Supabase.',
+      };
+    }
+    const msg = res.error || 'Gagal menyimpan ke Supabase.';
+    showToast(`Gagal menyimpan ke Supabase: ${msg}`);
+    return { success: false, message: msg };
   };
 
   const handleConnectGasFromLogin = async (
@@ -1769,7 +1802,7 @@ export default function App() {
       case 'setting-company':
         return 'Setting / Company (Logo & Nama Perusahaan)';
       case 'setting-apps-script':
-        return 'Setting / Google Sheets (Apps Script) & Deploy Vercel';
+        return 'Setting / Database Supabase & Deploy GitHub/Vercel';
       case 'ebook-panduan':
         return 'Panduan & Dokumentasi / Buku Panduan E-Book Resmi';
     }
@@ -1801,10 +1834,9 @@ export default function App() {
           onResetPassword={handleResetUserPassword}
           onGoogleSignIn={handleGoogleSignIn}
           isSigningInGoogle={isSigningInGoogle}
-          isGasConnected={isValidAppsScriptUrl(gasConfig.webAppUrl)}
-          isSyncingFromSheet={isReloadingFromSheets}
-          onRefreshFromSheets={handleReloadFromGoogleSheets}
-          onConnectGasFromLogin={handleConnectGasFromLogin}
+          canSyncCloud={isSupabaseConfigured() || isValidAppsScriptUrl(gasConfig.webAppUrl)}
+          isSyncingCloud={isReloadingFromSheets}
+          onRefreshCloud={handleReloadFromGoogleSheets}
         />
       </>
     );
@@ -2242,20 +2274,15 @@ export default function App() {
                     setActiveView('setting-apps-script');
                     setMobileMenuOpen(false);
                   }}
-                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 font-medium transition-colors ${
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 font-medium transition-colors ${
                     activeView === 'setting-apps-script'
                       ? 'bg-blue-700 text-white'
                       : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                   }`}
-                  title="Khusus Super Admin (Level 1): Koneksi Google Sheets Apps Script & Deploy"
+                  title="Khusus Super Admin (Level 1): Database Supabase & Deploy GitHub/Vercel"
                 >
-                  <span className="flex items-center gap-2.5">
-                    <Code className="h-3.5 w-3.5 text-emerald-400" />
-                    Apps Script &amp; Deploy
-                  </span>
-                  <span className="font-mono text-[10px] opacity-80">
-                    {isValidAppsScriptUrl(gasConfig.webAppUrl) ? 'ON' : 'GAS'}
-                  </span>
+                  <Database className="h-3.5 w-3.5 text-emerald-400" />
+                  Database &amp; Deploy
                 </button>
               )}
             </div>
@@ -2567,6 +2594,8 @@ export default function App() {
               gasSyncStatus={gasSyncStatus}
               onUpdateGasConfig={setGasConfig}
               onHydrateStateFromSheet={handleHydrateStateFromSheet}
+              onPushToSupabase={handlePushAllToSupabase}
+              onReloadFromSupabase={handleReloadFromGoogleSheets}
               onNotify={showToast}
             />
           )}
